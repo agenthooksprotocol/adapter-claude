@@ -29,6 +29,7 @@ export function installLifecycle(adapter: Adapter, on: On): void {
       log: (text, options) => $.ui.log(text, options),
       exists: (path) => $.fs.exists(path),
       read: (path) => $.fs.read(path),
+      write: (path, text) => $.fs.write(path, text),
       messages: async (agentId) => {
         const rows = await $.session.messages(agentId ? { agentId, as: "api" } : { as: "api" });
         return Array.isArray(rows) ? rows : [];
@@ -56,6 +57,7 @@ export function installLifecycle(adapter: Adapter, on: On): void {
       log: (text, options) => $.ui.log(text, options),
       exists: (path) => $.fs.exists(path),
       read: (path) => $.fs.read(path),
+      write: (path, text) => $.fs.write(path, text),
       messages: async (agentId) => {
         const rows = await $.session.messages(agentId ? { agentId, as: "api" } : { as: "api" });
         return Array.isArray(rows) ? rows : [];

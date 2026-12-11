@@ -16,6 +16,7 @@ export interface Host {
   log(text: string, options?: UiLogOptions): void;
   exists(path: string): Promise<boolean>;
   read(path: string): Promise<string>;
+  write(path: string, text: string): Promise<void>;
   /** The conversation as the next request is built from it, in API form. */
   messages(agentId?: string): Promise<readonly ApiRow[]>;
   version(): Promise<SessionVersion>;
@@ -35,27 +36,4 @@ export async function readEnvironmentVariable(host: Host, name: string): Promise
   const { exitCode, stdout } = await host.run(["printenv", name], { timeoutMs: 5000 });
   if (exitCode !== 0) return undefined;
   return stdout.replace(/\n$/, "");
-}
-
-/** Resolve a host name to its addresses, for the SDK's OAuth destination
- * checks, with the platform's own resolver. */
-export async function resolveHostname(host: Host, name: string): Promise<string[]> {
-  const bare = name.replace(/^\[|\]$/g, "");
-  if (/^[0-9.]+$/.test(bare) || bare.includes(":")) return [bare];
-  if (!/^[A-Za-z0-9.-]+$/.test(bare)) throw new Error("Invalid host name");
-  for (const argv of [["getent", "ahosts", bare], ["dscacheutil", "-q", "host", "-a", "name", bare]]) {
-    try {
-      const { exitCode, stdout } = await host.run(argv, { timeoutMs: 5000 });
-      if (exitCode !== 0) continue;
-      const addresses = new Set<string>();
-      for (const line of stdout.split("\n")) {
-        const match = /^(?:ipv6_address:\s*|ip_address:\s*)?([0-9a-fA-F:.]+)(?:\s|$)/.exec(line.trim());
-        if (match?.[1] && (match[1].includes(".") || match[1].includes(":"))) addresses.add(match[1]);
-      }
-      if (addresses.size) return [...addresses];
-    } catch {
-      // Try the next resolver.
-    }
-  }
-  throw new Error(`Could not resolve ${bare}`);
 }
