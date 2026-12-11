@@ -1,12 +1,13 @@
 // The adapter's session state and the plumbing every mapping shares: one
 // `Hooks` client per session, the session/turn/call identities AHP events
 // carry, and how residual effects become Claude Code answers.
-import { auth, Hooks, type DeliveryDiagnostic } from "agenthooksprotocol/client";
+import { Hooks, type DeliveryDiagnostic } from "agenthooksprotocol/client";
 import { capabilities, contentCategories, gaps, MAX_CONTINUATIONS, MAX_UPLOAD_BYTES, toolPaths, uploadGap } from "./capabilities.js";
 import { loadRegistration } from "./config.js";
 import { texts } from "./content.js";
 import type { MediaPolicy } from "./media.js";
-import { type Host, readEnvironmentVariable, resolveHostname } from "./runtime/host.js";
+import { createAuthProviderResolver } from "./oauth.js";
+import { type Host, readEnvironmentVariable } from "./runtime/host.js";
 import { hostSpawn } from "./runtime/spawn.js";
 import { uploadsAvailable } from "./runtime/upload.js";
 import { bindClock, hostFetch } from "./runtime/web.js";
@@ -144,11 +145,12 @@ export class Adapter {
       spawn: hostSpawn(host),
       maxContentBytes: MAX_UPLOAD_BYTES,
       environment,
-      auth: auth({
-        fetch,
-        resolveEnvironmentVariable: (name: string) => readEnvironmentVariable(host, name),
-        resolveHostname: (name: string) => resolveHostname(host, name),
+      authProvider: createAuthProviderResolver(host, registration, {
+        log: (text, debug) => this.log(text, debug),
       }),
+      auth: {
+        resolveEnvironmentVariable: (name: string) => readEnvironmentVariable(host, name),
+      },
     });
     await hooks.initialized;
     for (const issue of hooks.initializationDiagnostics ?? []) this.log(`initialization: ${describe(issue)}`, true);

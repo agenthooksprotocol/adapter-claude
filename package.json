@@ -8,11 +8,12 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node scripts/build.mjs && claude plugin validate plugin && claude plugin test plugin",
+    "oauth:login": "node scripts/oauth-login.mjs",
+    "test": "node scripts/build.mjs && claude plugin validate plugin && claude plugin test plugin && node --test scripts/oauth-login.test.mjs",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
-    "agenthooksprotocol": "0.12.0"
+    "agenthooksprotocol": "0.18.0"
   },
   "devDependencies": {
     "esbuild": "0.25.11",

@@ -22,6 +22,10 @@ export interface Backend {
   readonly logs: string[];
   /** Each binary upload curl was started for. */
   readonly uploads: { env: Record<string, string>; base64: string }[];
+  /** Files written via `$.fs.write`, keyed by path. */
+  readonly written: Record<string, string>;
+  /** Commands executed via `$.process.run`. */
+  readonly commands: readonly (readonly string[])[];
   /** The events of a type the backend received. */
   events(type: string): Record<string, unknown>[];
 }
@@ -29,6 +33,10 @@ export interface Backend {
 export interface World {
   /** Registration files by absolute path. */
   files?: Record<string, unknown>;
+  /** Additional environment variables for `printenv` / `$.env.get`. */
+  env?: Record<string, string>;
+  /** Custom HTTP fetch handler; returning undefined falls through to default AHP backend mock. */
+  onFetch?: (url: string, init: { method?: string; headers?: Record<string, string>; body?: string } | undefined) => { status: number; ok: boolean; headers: Record<string, string>; text: string } | undefined;
   /** The backend's answer to each intercept; no effects when absent. */
   respond?: (request: Request) => Effect[] | undefined;
   /** What the backend answers hooks/configuration with. */
@@ -64,13 +72,26 @@ export function engine(on: On, world: World): Backend {
   const received: Request[] = [];
   const logs: string[] = [];
   const uploads: { env: Record<string, string>; base64: string }[] = [];
-  const files = world.files ?? {};
-  mock.env(on, { HOME, PATH: "/usr/bin:/bin" });
+  const written: Record<string, string> = {};
+  const commands: (readonly string[])[] = [];
+  const files: Record<string, unknown> = { ...(world.files ?? {}) };
+  const envMap: Record<string, string> = { HOME, PATH: "/usr/bin:/bin", ...(world.env ?? {}) };
+  mock.env(on, envMap);
   mock.clock(on);
   on("session.version", () => ({ value: { version: "2.1.314", base: "2.1.314", builtAt: "2026-11-01T00:00:00Z" } }));
   on("session.id", () => ({ value: "session-1" }));
   on("session.messages", () => ({ value: (world.messages ?? []) as never }));
-  on("process.run", () => ({ value: { exitCode: world.uploadTools === false ? 1 : 0, stdout: "", stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }));
+  on("process.run", (_$, e) => {
+    const argv = e.argv;
+    commands.push(argv);
+    if (argv[0] === "printenv" && typeof argv[1] === "string") {
+      if (Object.hasOwn(envMap, argv[1])) {
+        return { value: { exitCode: 0, stdout: `${envMap[argv[1]]}\n`, stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+      }
+      return { value: { exitCode: 1, stdout: "", stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+    }
+    return { value: { exitCode: world.uploadTools === false ? 1 : 0, stdout: "", stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+  });
   // curl, as the upload path drives it: base64 in, receipt and write-out back.
   on("process.spawn", async function* (_$, e) {
     const env = (e.env ?? {}) as Record<string, string>;
@@ -93,7 +114,13 @@ export function engine(on: On, world: World): Backend {
   on("fs.exists", (_$, e) => ({ value: Object.hasOwn(files, e.path) }));
   on("fs.read", (_$, e) => {
     if (!Object.hasOwn(files, e.path)) throw new Error(`ENOENT: ${e.path}`);
-    return { value: JSON.stringify(files[e.path]) };
+    const content = files[e.path];
+    return { value: typeof content === "string" ? content : JSON.stringify(content) };
+  });
+  on("fs.write", (_$, e) => {
+    files[e.path] = e.text;
+    written[e.path] = e.text;
+    return { value: undefined };
   });
   on("ui.log", (_$, e) => {
     logs.push((e as { text: string }).text);
@@ -105,6 +132,10 @@ export function engine(on: On, world: World): Backend {
   on("classic.PostToolUse", () => ({}));
   on("http.fetch", (_$, e) => {
     if (world.unreachable) throw new Error("connect ECONNREFUSED");
+    if (world.onFetch) {
+      const custom = world.onFetch(e.url, e.init as { method?: string; headers?: Record<string, string>; body?: string } | undefined);
+      if (custom) return { value: custom };
+    }
     const request = JSON.parse(e.init?.body ?? "{}") as Request;
     received.push(request);
     if (request.method === "hooks/observe")
@@ -132,6 +163,8 @@ export function engine(on: On, world: World): Backend {
     received,
     logs,
     uploads,
+    written,
+    commands,
     events: (type) => received.filter((request) => request.params?.event?.type === type).map((request) => request.params.event),
   };
 }
